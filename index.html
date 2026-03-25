@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <style>
+      .top-text { text-align: center; color: #7f8c8d; margin-bottom: 25px; font-size: 18px;}
+      body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 20px; background-color: #f9f9f9; }
+      .app-title { font-size: 26px; font-weight: bold; color: #ff6b6b; margin-bottom: 25px; text-align: center; }
+      .form-group { margin-bottom: 20px; }
+      label { display: block; margin-bottom: 8px; font-weight: 600; color: #333; }
+      select, input[type="datetime-local"] { width: 100%; padding: 10px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; }
+      
+      .btn-submit { width: 100%; padding: 12px; background-color: #4CAF50; color: white; border: none; border-radius: 4px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 5px; }
+      .btn-submit:hover { background-color: #45a049; }
+      .btn-submit:disabled { background-color: #cccccc; cursor: not-allowed; }
+      
+      .btn-fast { width: 100%; padding: 12px; background-color: #2196F3; color: white; border: none; border-radius: 4px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 10px; }
+      .btn-fast:hover { background-color: #0b7dda; }
+      .btn-fast:disabled { background-color: #cccccc; cursor: not-allowed; }
+
+      #statusMsg { margin-top: 15px; text-align: center; font-weight: bold; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <div class="top-text">Little Frog Utility</div>
+    <div class="form-group">
+      <label for="draftSelect">Email Template (Draft):</label>
+      <select id="draftSelect"><option value="">Draft List Loanding...</option></select>
+    </div>
+
+    <div class="form-group">
+      <label for="recipientColSelect">Recipient Column:</label>
+      <select id="recipientColSelect"><option value="">Column List Loading...</option></select>
+    </div>
+
+    <div class="form-group">
+      <label for="dateSelect">Date Time Picker (Only for Schedule):</label>
+      <input type="datetime-local" id="dateSelect">
+    </div>
+
+    <button id="btnFast" class="btn-fast" onclick="fastSendEmail()">Fast send</button>
+    
+    <button id="btnSubmit" class="btn-submit" onclick="scheduleEmail()">Schedule send</button>
+    
+    <div id="statusMsg"></div>
+
+    <script>
+      document.addEventListener('DOMContentLoaded', () => {
+        const now = new Date();
+        now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+        document.getElementById('dateSelect').value = now.toISOString().slice(0, 16);
+        
+        google.script.run.withSuccessHandler(populateDrafts).withFailureHandler(console.error).getGmailDrafts();
+        google.script.run.withSuccessHandler(populateHeaders).withFailureHandler(console.error).getSheetHeaders();
+      });
+
+      function populateDrafts(drafts) {
+        const select = document.getElementById('draftSelect');
+        select.innerHTML = ''; 
+        if (drafts.length === 0) return select.add(new Option("No draft was found", ""));
+        drafts.forEach(d => select.add(new Option(d.subject, d.id)));
+      }
+
+      function populateHeaders(headers) {
+        const select = document.getElementById('recipientColSelect');
+        select.innerHTML = ''; 
+        if (!headers || headers.length === 0) return select.add(new Option("No recipient column found", ""));
+        headers.forEach(h => { if(h.toString().trim() !== "") select.add(new Option(h, h)); });
+      }
+
+      function toggleButtons(disabled, textFast, textSchedule) {
+        const btnFast = document.getElementById('btnFast');
+        const btnSchedule = document.getElementById('btnSubmit');
+        btnFast.disabled = disabled;
+        btnSchedule.disabled = disabled;
+        if (textFast) btnFast.innerText = textFast;
+        if (textSchedule) btnSchedule.innerText = textSchedule;
+      }
+
+      // Xử lý gửi nhanh
+      function fastSendEmail() {
+        const draftId = document.getElementById('draftSelect').value;
+        const recipientCol = document.getElementById('recipientColSelect').value;
+        const statusDiv = document.getElementById('statusMsg');
+
+        if (!draftId || !recipientCol) {
+          return statusDiv.innerHTML = "<span style='color: #e74c3c;'>Vui lòng chọn bản nháp và cột email!</span>";
+        }
+
+        toggleButtons(true, "Sending...", "Schedule send");
+        statusDiv.innerHTML = "<span style='color: #3498db;'>Fast sending...</span>";
+
+        google.script.run
+          .withSuccessHandler(res => {
+            statusDiv.innerHTML = `<span style='color: #2ecc71;'>${res}</span>`;
+            toggleButtons(false, "Fast send", "Schedule send");
+          })
+          .withFailureHandler(err => {
+            statusDiv.innerHTML = `<span style='color: #e74c3c;'>Lỗi: ${err.message}</span>`;
+            toggleButtons(false, "Fast send", "Schedule send");
+          })
+          .executeFastSend(draftId, recipientCol); 
+      }
+
+      function scheduleEmail() {
+        const draftId = document.getElementById('draftSelect').value;
+        const dateTimeVal = document.getElementById('dateSelect').value;
+        const recipientCol = document.getElementById('recipientColSelect').value;
+        const statusDiv = document.getElementById('statusMsg');
+
+        if (!draftId || !dateTimeVal || !recipientCol) {
+          return statusDiv.innerHTML = "<span style='color: #e74c3c;'>Please fill all the input!</span>";
+        }
+
+        toggleButtons(true, "Fast send", "Executing...");
+        statusDiv.innerHTML = "<span style='color: #3498db;'>Scheduling...</span>";
+
+        google.script.run
+          .withSuccessHandler(res => {
+            statusDiv.innerHTML = `<span style='color: #2ecc71;'>${res}</span>`;
+            toggleButtons(false, "Fast send", "Schedule send");
+          })
+          .withFailureHandler(err => {
+            statusDiv.innerHTML = `<span style='color: #e74c3c;'>Error: ${err.message}</span>`;
+            toggleButtons(false, "Fast send", "Schedule send");
+          })
+          .setScheduleData(draftId, dateTimeVal, recipientCol); 
+      }
+    </script>
+  </body>
+</html>
